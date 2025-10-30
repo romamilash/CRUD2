@@ -53,8 +53,6 @@ class OrderItem extends \yii\db\ActiveRecord
 
     /**
      * Gets query for [[Order]].
-     *
-     * @return \yii\db\ActiveQuery
      */
     public function getOrder()
     {
@@ -63,12 +61,77 @@ class OrderItem extends \yii\db\ActiveRecord
 
     /**
      * Gets query for [[Product]].
-     *
-     * @return \yii\db\ActiveQuery
      */
     public function getProduct()
     {
         return $this->hasOne(Product::class, ['id' => 'product_id']);
     }
 
+    /**
+     * Резервирование товара со склада
+     */
+    public function reserveFromStock()
+    {
+        $this->updateStock(
+            $this->product_id,
+            $this->order->warehouse_id,
+            -$this->count,
+            StockMovement::TYPE_ORDER,
+            $this->order_id
+        );
+    }
+
+    /**
+     * Возврат товара на склад
+     */
+    public function returnToStock()
+    {
+        $this->updateStock(
+            $this->product_id,
+            $this->order->warehouse_id,
+            $this->count,
+            StockMovement::TYPE_RETURN,
+            $this->order_id
+        );
+    }
+
+    /**
+     * Проверка доступности товара
+     */
+    public function checkStockAvailability()
+    {
+        $stock = Stock::find()
+            ->where([
+                'product_id' => $this->product_id,
+                'warehouse_id' => $this->order->warehouse_id
+            ])
+            ->one();
+
+        return $stock && $stock->stock >= $this->count;
+    }
+
+    /**
+     * Обновление остатков на складе
+     */
+    protected function updateStock($productId, $warehouseId, $quantity, $movementType, $relatedId = null)
+    {
+        $stock = Stock::find()
+            ->where([
+                'product_id' => $productId,
+                'warehouse_id' => $warehouseId
+            ])
+            ->one();
+
+        if (!$stock) {
+            $stock = new Stock([
+                'product_id' => $productId,
+                'warehouse_id' => $warehouseId,
+                'stock' => 0
+            ]);
+        }
+
+        if (!$stock->updateStock($quantity, $movementType, $relatedId)) {
+            throw new \Exception("Failed to update stock for product {$productId}");
+        }
+    }
 }
